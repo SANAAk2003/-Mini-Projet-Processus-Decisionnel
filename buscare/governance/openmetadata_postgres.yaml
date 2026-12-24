@@ -1,0 +1,25 @@
+# Ingestion du schéma gold et des tables source dans OpenMetadata.
+# Démarrer OpenMetadata selon sa documentation (quickstart Docker), sur le réseau `buscare_default`,
+# coller le jeton du bot d'ingestion ci-dessous, puis : metadata ingest -c ce_fichier.yaml
+source:
+  type: postgres
+  serviceName: buscare_postgres
+  serviceConnection:
+    config:
+      type: Postgres
+      username: buscare
+      authType: {password: buscare}
+      hostPort: postgres:5432
+      database: buscare
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  openMetadataServerConfig:
+    hostPort: http://openmetadata-server:8585/api
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: "A_COMPLETER"

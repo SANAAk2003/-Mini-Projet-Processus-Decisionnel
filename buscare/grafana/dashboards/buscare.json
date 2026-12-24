@@ -1,0 +1,244 @@
+{
+ "uid": "buscare-live",
+ "title": "BusCare - temps réel",
+ "refresh": "5s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "schemaVersion": 39,
+ "panels": [
+  {
+   "id": 1,
+   "title": "Bus actifs (dernier lot)",
+   "type": "stat",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT bus_actifs FROM gold.flux ORDER BY at DESC LIMIT 1"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Bus à risque (48 h)",
+   "type": "stat",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT count(DISTINCT bus_id) FROM gold.alerts WHERE created_at > (now() AT TIME ZONE 'UTC') - interval '24 hours'"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Pression TP3 moyenne (bar)",
+   "type": "stat",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT round(tp3_moyen::numeric,2) FROM gold.flux ORDER BY at DESC LIMIT 1"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Dernier traitement",
+   "type": "stat",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT to_char(max(at),'HH24:MI:SS') AS heure FROM gold.heartbeat"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "fields": "/.*/",
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 5,
+   "title": "Messages par micro-lot",
+   "type": "timeseries",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "rawSql": "SELECT at AS \"time\", messages FROM gold.flux WHERE $__timeFilter(at) ORDER BY at"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "Température d'huile moyenne (°C)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "rawSql": "SELECT at AS \"time\", temp_huile_moyenne FROM gold.flux WHERE $__timeFilter(at) ORDER BY at"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "Position des bus",
+   "type": "geomap",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 12,
+    "h": 12
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT bus_id, lat, lon, tp3, oil_temp FROM gold.live_status"
+    }
+   ],
+   "options": {
+    "view": {
+     "id": "coords",
+     "lat": 33.57,
+     "lon": -7.59,
+     "zoom": 11
+    }
+   }
+  },
+  {
+   "id": 8,
+   "title": "Alertes récentes",
+   "type": "table",
+   "datasource": {
+    "type": "postgres",
+    "uid": "buscare-pg"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 12,
+    "w": 12,
+    "h": 12
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "postgres",
+      "uid": "buscare-pg"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT bus_id, hour, round(probability::numeric,2) AS probabilite FROM gold.alerts ORDER BY hour DESC, probability DESC LIMIT 100"
+    }
+   ]
+  }
+ ]
+}

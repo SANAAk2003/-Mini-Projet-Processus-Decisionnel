@@ -1,0 +1,5 @@
+apiVersion: 1
+providers:
+  - name: buscare
+    type: file
+    options: {path: /var/lib/grafana/dashboards}

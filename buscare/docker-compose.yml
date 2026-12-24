@@ -1,0 +1,123 @@
+﻿name: buscare
+
+x-pipeline: &pipeline
+  image: buscare-pipeline
+  build: {context: ., dockerfile: docker/Dockerfile}
+  volumes: [".:/opt/buscare:ro"]
+  environment:
+    PSEUDO_SALT: ${PSEUDO_SALT:-changez-moi}
+    N_BUSES: ${N_BUSES:-100}
+    PIPELINE_VERSION: ${PIPELINE_VERSION:-v1}
+    WINDOW_SHORT_H: ${WINDOW_SHORT_H:-6}
+    PYTHONPATH: /opt/buscare
+
+services:
+  postgres:
+    image: postgres:16
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment: {POSTGRES_USER: buscare, POSTGRES_PASSWORD: buscare, POSTGRES_DB: buscare, TZ: UTC}
+    volumes: ["pgdata:/var/lib/postgresql/data", "./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck: {test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "buscare"], interval: 5s, retries: 20}
+
+  minio:
+    image: pgsty/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment: {MINIO_ROOT_USER: minioadmin, MINIO_ROOT_PASSWORD: minioadmin}
+    volumes: ["minio:/data"]
+    ports: ["127.0.0.1:9001:9001"]
+
+  minio-init:
+    image: pgsty/minio:latest
+    depends_on: [minio]
+    entrypoint: ["sh", "-c", "until mc alias set l http://minio:9000 minioadmin minioadmin; do sleep 2; done; mc mb -p l/lakehouse"]
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_RETENTION_HOURS: 720
+    volumes: ["kafka:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on: {kafka: {condition: service_healthy}}
+    entrypoint: ["bash", "-c", "for t in bus.telemetry cdc.public.pannes cdc.public.ordres_travail metro.telemetry; do /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $$t --partitions 3; done"]
+
+  connect:
+    image: quay.io/debezium/connect:3.0.0.Final
+    depends_on: {kafka: {condition: service_healthy}, postgres: {condition: service_healthy}}
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: buscare-connect
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_status
+
+  connect-init:
+    <<: *pipeline
+    depends_on: [connect]
+    entrypoint: ["/opt/venv/bin/python", "-m", "pipeline.register_connector"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment: {GF_SECURITY_ADMIN_PASSWORD: admin}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+
+  simulator:
+    <<: *pipeline
+    profiles: [live]
+    depends_on: {postgres: {condition: service_healthy}, kafka-init: {condition: service_completed_successfully}}
+    entrypoint: ["/opt/venv/bin/python", "-m", "simulator.simulator"]
+    command: ["live", "--interval", "5"]
+
+  stream:
+    <<: *pipeline
+    profiles: [live]
+    restart: on-failure
+    depends_on: {kafka-init: {condition: service_completed_successfully}, minio-init: {condition: service_completed_successfully}}
+    entrypoint: ["/opt/venv/bin/python", "-m", "pipeline.stream"]
+
+  mlflow:
+    <<: *pipeline
+    profiles: [ml]
+    entrypoint: ["/opt/venv/bin/mlflow", "server", "--host", "0.0.0.0", "--port", "5000",
+                 "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--artifacts-destination", "/mlflow/artifacts",
+                 "--allowed-hosts", "mlflow:5000,localhost:5000"]
+    volumes: ["mlflow:/mlflow", ".:/opt/buscare:ro"]
+    ports: ["127.0.0.1:5000:5000"]
+
+  airflow:
+    <<: *pipeline
+    profiles: [ml]
+    depends_on: [mlflow]
+    command: ["standalone"]
+    volumes: [".:/opt/buscare:ro", "./airflow/dags:/opt/airflow/dags:ro"]
+    ports: ["127.0.0.1:8081:8080"]
+
+  superset:
+    profiles: [bi]
+    build: {context: ., dockerfile: docker/superset.Dockerfile}
+    environment: {SUPERSET_SECRET_KEY: cle-locale-de-demonstration-a-changer}
+    volumes: ["superset:/app/superset_home", "./superset:/app/buscare:ro"]
+    command: >
+      bash -c "superset db upgrade &&
+      (superset fab create-admin --username admin --password admin --firstname a --lastname a --email a@a.local || true) &&
+      superset init && /usr/bin/run-server.sh"
+    ports: ["127.0.0.1:8088:8088"]
+
+volumes: {pgdata: {}, minio: {}, kafka: {}, mlflow: {}, superset: {}}

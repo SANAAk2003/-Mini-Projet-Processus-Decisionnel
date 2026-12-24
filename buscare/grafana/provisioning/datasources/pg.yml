@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: BusCare
+    uid: buscare-pg
+    type: postgres
+    url: postgres:5432
+    user: bi_reader
+    secureJsonData: {password: bi_reader}
+    jsonData: {database: buscare, sslmode: disable}
